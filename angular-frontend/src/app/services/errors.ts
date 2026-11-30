@@ -36,6 +36,7 @@ export function errorMessage(error: unknown): string {
     }).filter(Boolean);
     if (messages.length) return messages.join(' ');
   }
+  if (typeof error.error?.error === 'string') return error.error.error;
   if (error.status === 401) return 'Авторизация: сеанс закончился. Войдите снова.';
   if (error.status === 403) return 'Права доступа: недостаточно прав для этого действия.';
   if (error.status === 404) return 'Запрашиваемая запись не найдена.';

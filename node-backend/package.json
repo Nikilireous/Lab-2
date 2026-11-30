@@ -1,0 +1,13 @@
+{
+  "name": "lab6-realtime",
+  "private": true,
+  "type": "module",
+  "scripts": {
+    "start": "node server.mjs",
+    "test": "node --test"
+  },
+  "dependencies": {
+    "csv-parse": "7.0.3",
+    "ws": "8.23.1"
+  }
+}

@@ -1,0 +1,99 @@
+services:
+  db:
+    image: ${DB_IMAGE}
+    environment:
+      POSTGRES_DB: ${DB_NAME}
+      POSTGRES_USER: ${DB_USER}
+      POSTGRES_PASSWORD: ${DB_PASSWORD:?Set DB_PASSWORD in .env}
+    volumes:
+      - postgres_data:${DB_DATA_PATH}
+    ports:
+      - "${BIND_ADDRESS}:${DB_HOST_PORT}:${DB_INTERNAL_PORT}"
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U ${DB_USER} -d ${DB_NAME}"]
+      interval: 5s
+      timeout: 3s
+      retries: 12
+
+  api:
+    build: ${API_BUILD_CONTEXT}
+    environment:
+      DB_URL: ${DB_URL}
+      DB_USER: ${DB_USER}
+      DB_PASSWORD: ${DB_PASSWORD:?Set DB_PASSWORD in .env}
+      JWT_SECRET: ${JWT_SECRET:?Set JWT_SECRET in .env}
+      ACCESS_MINUTES: ${ACCESS_MINUTES}
+      REFRESH_DAYS: ${REFRESH_DAYS}
+      COOKIE_SECURE: ${COOKIE_SECURE}
+      ADMIN_USERNAME: ${ADMIN_USERNAME:?Set ADMIN_USERNAME in .env}
+      ADMIN_EMAIL: ${ADMIN_EMAIL:?Set ADMIN_EMAIL in .env}
+      ADMIN_PASSWORD: ${ADMIN_PASSWORD:?Set ADMIN_PASSWORD in .env}
+      TZ: ${APP_TIMEZONE}
+      CORS_ORIGINS: ${CORS_ORIGINS}
+    depends_on:
+      db:
+        condition: service_healthy
+    healthcheck:
+      test: ["CMD-SHELL", "curl -fsS ${API_HEALTH_URL} >/dev/null"]
+      interval: 5s
+      timeout: 3s
+      retries: 24
+      start_period: 30s
+
+  frontend:
+    build: ${FRONTEND_BUILD_CONTEXT}
+    environment:
+      API_URL: ${ANALOG_API_URL}
+    depends_on:
+      api:
+        condition: service_healthy
+
+  node:
+    build: ${NODE_BUILD_CONTEXT}
+    environment:
+      JAVA_API_URL: ${ANALOG_API_URL}
+      AUDIT_FILE: ${AUDIT_FILE}
+      PUBLIC_ORIGINS: ${PUBLIC_ORIGINS}
+      PORT: ${NODE_INTERNAL_PORT}
+    volumes:
+      - audit_data:${AUDIT_DATA_PATH}
+    depends_on:
+      api:
+        condition: service_healthy
+    healthcheck:
+      test: ["CMD", "node", "-e", "fetch('http://127.0.0.1:'+process.env.PORT+'/health').then(r=>process.exit(r.ok?0:1)).catch(()=>process.exit(1))"]
+      interval: 5s
+      timeout: 3s
+      retries: 12
+
+  swagger:
+    image: ${SWAGGER_IMAGE}
+    environment:
+      SWAGGER_JSON: ${SWAGGER_SPEC_TARGET}
+      BASE_URL: /swagger
+      WITH_CREDENTIALS: ${SWAGGER_WITH_CREDENTIALS}
+    volumes:
+      - ${SWAGGER_SPEC_SOURCE}:${SWAGGER_SPEC_TARGET}:ro
+
+  gateway:
+    image: ${GATEWAY_IMAGE}
+    environment:
+      NODE_INTERNAL_PORT: ${NODE_INTERNAL_PORT}
+      API_INTERNAL_PORT: ${API_INTERNAL_PORT}
+      FRONTEND_INTERNAL_PORT: ${FRONTEND_INTERNAL_PORT}
+      SWAGGER_INTERNAL_PORT: ${SWAGGER_INTERNAL_PORT}
+    volumes:
+      - ${NGINX_TEMPLATE_SOURCE}:/etc/nginx/templates/default.conf.template:ro
+    ports:
+      - "${BIND_ADDRESS}:${FRONTEND_PORT}:80"
+    depends_on:
+      node:
+        condition: service_healthy
+      frontend:
+        condition: service_started
+
+volumes:
+  postgres_data:
+    name: ${DB_VOLUME_NAME}
+  audit_data:
+    name: ${AUDIT_VOLUME_NAME}

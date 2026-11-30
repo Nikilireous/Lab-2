@@ -1,10 +1,10 @@
 openapi: 3.0.3
 info:
-  title: Учёт студентов общежития — лабораторная №3
-  version: 1.0.0
-  description: Jakarta EE REST API с PostgreSQL, Hibernate/JPA и JWT в HttpOnly cookies. Для изменения данных нужен заголовок X-XSRF-TOKEN со значением одноимённой cookie.
+  title: Учёт студентов общежития
+  version: 1.1.0
+  description: Jakarta EE REST API с PostgreSQL, Hibernate/JPA и JWT в HttpOnly cookies. Node.js ведёт журнал, CSV и WebSocket-уведомления. Для изменения данных нужен заголовок X-XSRF-TOKEN со значением одноимённой cookie. При трёх и более фильтрах список также поддерживает метод QUERY с JSON-телом; Swagger UI не поддерживает нестандартный метод QUERY.
 servers:
-  - url: http://127.0.0.1:8000/api
+  - url: /api
 components:
   securitySchemes:
     cookieAuth:
@@ -32,6 +32,29 @@ components:
         settlementDate: { type: string, format: date, example: '2025-09-01' }
         isForeign: { type: boolean, example: false }
         notes: { type: string, maxLength: 500, example: '' }
+    AuditEntry:
+      type: object
+      properties:
+        id: { type: string, format: uuid }
+        at: { type: string, format: date-time }
+        actor: { type: string, example: admin }
+        action: { type: string, enum: [created, updated, deleted, imported] }
+        isuId: { type: string, example: '123456' }
+        before: { nullable: true, allOf: [{ $ref: '#/components/schemas/Student' }] }
+        after: { nullable: true, allOf: [{ $ref: '#/components/schemas/Student' }] }
+    ImportResult:
+      type: object
+      properties:
+        created: { type: integer, example: 10 }
+        conflicts: { type: integer, example: 1 }
+        invalid: { type: integer, example: 0 }
+        errors:
+          type: array
+          items:
+            type: object
+            properties:
+              line: { type: integer }
+              message: { type: string }
     User:
       type: object
       properties:
@@ -45,6 +68,10 @@ components:
           type: object
           additionalProperties: { type: string }
           example: { detail: 'Студент не найден.' }
+    NodeError:
+      type: object
+      properties:
+        error: { type: string, example: Требуются права администратора. }
   responses:
     BadRequest:
       description: Ошибка данных запроса
@@ -61,7 +88,68 @@ components:
       content:
         application/json:
           schema: { $ref: '#/components/schemas/Error' }
+    NodeUnauthorized:
+      description: Нет действительной сессии
+      content:
+        application/json:
+          schema: { $ref: '#/components/schemas/NodeError' }
+    NodeForbidden:
+      description: Нужны права администратора
+      content:
+        application/json:
+          schema: { $ref: '#/components/schemas/NodeError' }
 paths:
+  /audit:
+    get:
+      summary: Журнал изменений студентов (ADMIN)
+      description: Записи от новых к старым. Для следующей порции передайте id последней записи как before.
+      security: [{ cookieAuth: [] }]
+      parameters:
+        - { in: query, name: limit, schema: { type: integer, minimum: 1, maximum: 100, default: 50 } }
+        - { in: query, name: before, schema: { type: string, format: uuid } }
+      responses:
+        '200':
+          description: Записи журнала
+          content:
+            application/json:
+              schema: { type: array, items: { $ref: '#/components/schemas/AuditEntry' } }
+        '401': { $ref: '#/components/responses/NodeUnauthorized' }
+        '403': { $ref: '#/components/responses/NodeForbidden' }
+  /students/export:
+    get:
+      summary: Экспорт студентов в CSV (ADMIN)
+      security: [{ cookieAuth: [] }]
+      responses:
+        '200':
+          description: CSV в UTF-8 со столбцами isuId, fullName, group, dormitory, room, settlementDate, isForeign, notes
+          content:
+            text/csv:
+              schema: { type: string, format: binary }
+        '401': { $ref: '#/components/responses/NodeUnauthorized' }
+        '403': { $ref: '#/components/responses/NodeForbidden' }
+  /students/import:
+    post:
+      summary: Импорт студентов из CSV (ADMIN)
+      description: Новые записи создаются по одной; существующий ИСУ ID не перезаписывается. Частичные ошибки возвращаются со статусом 207.
+      security: [{ cookieAuth: [], csrfHeader: [] }]
+      requestBody:
+        required: true
+        content:
+          text/csv:
+            schema: { type: string, format: binary }
+      responses:
+        '200':
+          description: Все строки импортированы
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/ImportResult' }
+        '207':
+          description: Часть строк вызвала конфликт или ошибку
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/ImportResult' }
+        '401': { $ref: '#/components/responses/NodeUnauthorized' }
+        '403': { $ref: '#/components/responses/NodeForbidden' }
   /auth/register:
     post:
       summary: Регистрация с ролью USER

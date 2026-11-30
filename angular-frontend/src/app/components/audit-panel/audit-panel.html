@@ -1,0 +1,29 @@
+<section class="panel audit-panel" aria-label="Импорт, экспорт и журнал">
+  <h2>Данные и журнал</h2>
+  <div class="audit-actions">
+    <a class="button" href="/api/students/export" download="students.csv">Скачать CSV</a>
+    <label>Импорт CSV <input type="file" accept=".csv,text/csv" (change)="choose($event)" /></label>
+    <button class="button" type="button" [disabled]="!file || uploading()" (click)="import()">
+      {{ uploading() ? 'Импортируем…' : 'Импортировать' }}
+    </button>
+  </div>
+  <p class="muted">Импорт создаёт новые записи. Совпадающие ИСУ ID отмечаются как конфликты и не заменяются.</p>
+  @if (result(); as summary) {
+    <p role="status">Добавлено: {{ summary.created }} · Конфликты: {{ summary.conflicts }} · Ошибки: {{ summary.invalid }}</p>
+    @for (problem of summary.errors; track problem.line) {
+      <p class="muted">Строка {{ problem.line }}: {{ problem.message }}</p>
+    }
+  }
+  @if (error()) { <p class="alert" role="alert">{{ error() }}</p> }
+  <div class="audit-heading">
+    <h3>Последние действия</h3>
+    <button class="button" type="button" (click)="load()">Обновить</button>
+  </div>
+  @for (entry of entries(); track entry.id) {
+    <p class="audit-entry">
+      <time [attr.datetime]="entry.at">{{ entry.at | date:'dd.MM.yyyy HH:mm' }}</time>
+      <span>{{ entry.actor }} · {{ actionLabels[entry.action] }} · ИСУ {{ entry.isuId }}</span>
+    </p>
+  } @empty { <p class="muted">Действий пока нет.</p> }
+  @if (hasMore()) { <button class="button" type="button" (click)="older()">Ранее</button> }
+</section>

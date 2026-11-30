@@ -14,4 +14,10 @@
     </nav>
   </div>
 </header>
+@if (events.latest(); as event) {
+  <p class="event-notice wrap" role="status">
+    Студент {{ event.isuId }}: {{ actionLabels[event.action] }}
+    <button type="button" (click)="events.dismiss()" aria-label="Закрыть уведомление">×</button>
+  </p>
+}
 @if (auth.logoutError()) { <p class="alert wrap" role="alert">{{ auth.logoutError() }}</p> }
