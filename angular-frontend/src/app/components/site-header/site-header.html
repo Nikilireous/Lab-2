@@ -4,7 +4,10 @@
     <nav aria-label="Основная навигация">
       @if (auth.user()) {
         <a routerLink="/students" routerLinkActive="active">Список</a>
-        @if (auth.isAdmin()) { <a routerLink="/students/new" routerLinkActive="active">Добавить</a> }
+        @if (auth.isAdmin()) {
+          <a routerLink="/students/new" routerLinkActive="active">Добавить</a>
+          <a routerLink="/history" routerLinkActive="active">История</a>
+        }
         <a routerLink="/profile" routerLinkActive="active">{{ auth.user()?.username }}</a>
         <button type="button" class="nav-button" (click)="auth.logout()">Выйти</button>
       } @else {
@@ -14,10 +17,13 @@
     </nav>
   </div>
 </header>
-@if (events.latest(); as event) {
-  <p class="event-notice wrap" role="status">
-    Студент {{ event.isuId }}: {{ actionLabels[event.action] }}
-    <button type="button" (click)="events.dismiss()" aria-label="Закрыть уведомление">×</button>
-  </p>
-}
+<div class="event-stack" aria-live="polite">
+  @for (event of events.notices(); track event.id) {
+    <article class="event-notice">
+      <strong>Студент {{ event.isuId }} {{ actionLabels[event.action] }}</strong>
+      <span>{{ event.actor }} · <time [attr.datetime]="event.at">{{ event.at | date:'dd.MM.yyyy HH:mm:ss' }}</time></span>
+      <button type="button" class="button small" (click)="events.dismiss(event.id)">Закрыть</button>
+    </article>
+  }
+</div>
 @if (auth.logoutError()) { <p class="alert wrap" role="alert">{{ auth.logoutError() }}</p> }

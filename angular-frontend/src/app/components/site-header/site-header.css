@@ -8,8 +8,9 @@
 .topbar nav .active { color: #275d99; font-weight: 700; }
 .nav-button { border: 0; background: none; padding: 0; cursor: pointer; }
 .nav-button:hover { text-decoration: underline; }
-.event-notice { display: flex; justify-content: space-between; gap: 12px; padding: 9px 0; color: #29557e; font-size: 13px; }
-.event-notice button { border: 0; background: none; color: inherit; cursor: pointer; font-size: 18px; }
+.event-stack { position: fixed; z-index: 20; inset: auto 16px 16px auto; width: min(340px, calc(100vw - 32px)); max-height: 65vh; overflow-y: auto; display: grid; gap: 8px; }
+.event-notice { display: grid; gap: 6px; padding: 12px; border: 1px solid #dce2e7; border-radius: 6px; background: #fff; color: #29557e; font-size: 13px; box-shadow: 0 2px 8px #263a5020; }
+.event-notice button { justify-self: end; }
 @media (max-width: 600px) {
   .topbar-inner { align-items: flex-start; padding-top: 13px; padding-bottom: 13px; flex-direction: column; gap: 10px; }
   .topbar nav { gap: 12px; }

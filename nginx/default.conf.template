@@ -5,10 +5,15 @@ map $http_upgrade $connection_upgrade {
 
 server {
     listen 80;
+    resolver 127.0.0.11 valid=5s ipv6=off;
+    set $node_upstream node:${NODE_INTERNAL_PORT};
+    set $api_upstream api:${API_INTERNAL_PORT};
+    set $frontend_upstream frontend:${FRONTEND_INTERNAL_PORT};
+    set $swagger_upstream swagger:${SWAGGER_INTERNAL_PORT};
     client_max_body_size 64m;
 
     location /ws {
-        proxy_pass http://node:${NODE_INTERNAL_PORT};
+        proxy_pass http://$node_upstream;
         proxy_http_version 1.1;
         proxy_set_header Upgrade $http_upgrade;
         proxy_set_header Connection $connection_upgrade;
@@ -18,31 +23,31 @@ server {
     }
 
     location /api/students {
-        proxy_pass http://node:${NODE_INTERNAL_PORT};
+        proxy_pass http://$node_upstream;
         proxy_set_header Host $host;
         proxy_read_timeout 3600s;
     }
 
     location /api/audit {
-        proxy_pass http://node:${NODE_INTERNAL_PORT};
+        proxy_pass http://$node_upstream;
         proxy_set_header Host $host;
     }
 
     location /api/ {
-        proxy_pass http://api:${API_INTERNAL_PORT};
+        proxy_pass http://$api_upstream;
         proxy_set_header Host $host;
     }
 
     location = /openapi.yaml {
-        proxy_pass http://api:${API_INTERNAL_PORT}/openapi.yaml;
+        proxy_pass http://$api_upstream/openapi.yaml;
     }
 
     location /swagger/ {
-        proxy_pass http://swagger:${SWAGGER_INTERNAL_PORT}/swagger/;
+        proxy_pass http://$swagger_upstream;
     }
 
     location / {
-        proxy_pass http://frontend:${FRONTEND_INTERNAL_PORT};
+        proxy_pass http://$frontend_upstream;
         proxy_set_header Host $host;
     }
 }

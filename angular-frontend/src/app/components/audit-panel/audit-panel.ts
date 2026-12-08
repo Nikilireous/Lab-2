@@ -1,6 +1,7 @@
-import { DatePipe } from '@angular/common';
+import { DatePipe, isPlatformBrowser } from '@angular/common';
 import { HttpClient, HttpHeaders } from '@angular/common/http';
-import { Component, DestroyRef, inject, OnInit, signal } from '@angular/core';
+import { Component, DestroyRef, inject, OnInit, PLATFORM_ID, signal } from '@angular/core';
+import { debounceTime, Subscription } from 'rxjs';
 import { takeUntilDestroyed } from '@angular/core/rxjs-interop';
 import { ImportResult, StudentEvent } from '../../models/audit';
 import { errorMessage } from '../../services/errors';
@@ -19,6 +20,9 @@ export class AuditPanel implements OnInit {
   readonly entries = signal<StudentEvent[]>([]);
   readonly hasMore = signal(false);
   readonly error = signal('');
+  readonly importError = signal('');
+  private browser = isPlatformBrowser(inject(PLATFORM_ID));
+  private historyRequest?: Subscription;
   readonly uploading = signal(false);
   readonly result = signal<ImportResult | null>(null);
   readonly actionLabels: Record<StudentEvent['action'], string> = {
@@ -27,8 +31,9 @@ export class AuditPanel implements OnInit {
   file?: File;
 
   ngOnInit(): void {
+    if (!this.browser) return;
     this.load();
-    this.events.events$.pipe(takeUntilDestroyed(this.destroy)).subscribe(() => this.load());
+    this.events.historyChanges$.pipe(debounceTime(150), takeUntilDestroyed(this.destroy)).subscribe(() => this.load());
   }
 
   choose(event: Event): void {
@@ -37,7 +42,8 @@ export class AuditPanel implements OnInit {
 
   load(before?: string): void {
     const url = `/api/audit?limit=20${before ? `&before=${encodeURIComponent(before)}` : ''}`;
-    this.http.get<StudentEvent[]>(url).subscribe({
+    this.historyRequest?.unsubscribe();
+    this.historyRequest = this.http.get<StudentEvent[]>(url).pipe(takeUntilDestroyed(this.destroy)).subscribe({
       next: (entries) => {
         this.entries.set(before ? [...this.entries(), ...entries] : entries);
         this.hasMore.set(entries.length === 20);
@@ -56,12 +62,12 @@ export class AuditPanel implements OnInit {
     if (!this.file || this.uploading()) return;
     this.uploading.set(true);
     this.result.set(null);
-    this.error.set('');
+    this.importError.set('');
     this.http.post<ImportResult>('/api/students/import', this.file,
-      { headers: new HttpHeaders({ 'Content-Type': 'text/csv' }) })
+      { headers: new HttpHeaders({ 'Content-Type': 'text/csv' }) }).pipe(takeUntilDestroyed(this.destroy))
       .subscribe({
         next: (result) => { this.result.set(result); this.uploading.set(false); this.load(); },
-        error: (error) => { this.error.set(errorMessage(error)); this.uploading.set(false); },
+        error: (error) => { this.importError.set(errorMessage(error)); this.uploading.set(false); },
       });
   }
 }

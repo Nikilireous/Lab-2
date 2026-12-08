@@ -11,11 +11,15 @@ import ru.itmo.lab3.dto.StudentDto;
 import ru.itmo.lab3.dto.StudentFilter;
 import ru.itmo.lab3.model.Student;
 import ru.itmo.lab3.repository.StudentRepository;
+import ru.itmo.lab3.repository.StudentAudit;
 
 @Stateless
 public class StudentService {
     @Inject
     private StudentRepository repository;
+
+    @Inject
+    private StudentAudit audit;
 
     public Student find(String isuId) {
         Student student = repository.find(isuId);
@@ -27,7 +31,7 @@ public class StudentService {
         return repository.search(parseFilter(values));
     }
 
-    public Student create(StudentDto input) {
+    public Student create(StudentDto input, String actor, boolean imported) {
         if (input == null) throw new ApiException(422, "detail", "Тело запроса обязательно.");
         if (input.isuId == null || !input.isuId.matches("[1-9]\\d{5}"))
             throw new ApiException(422, "isuId", "ИСУ ID должен состоять из 6 цифр.");
@@ -38,28 +42,40 @@ public class StudentService {
         student.setIsuId(input.isuId);
         apply(student, input, true);
         repository.create(student);
+        audit.record(imported ? "imported" : "created", actor, null, StudentDto.from(student));
         return student;
     }
 
-    public Student replace(String isuId, StudentDto input) {
-        return change(isuId, input, true);
+    public Student replace(String isuId, StudentDto input, String actor) {
+        return change(isuId, input, true, actor);
     }
 
-    public Student patch(String isuId, StudentDto input) {
-        return change(isuId, input, false);
+    public Student patch(String isuId, StudentDto input, String actor) {
+        return change(isuId, input, false, actor);
     }
 
-    private Student change(String isuId, StudentDto input, boolean full) {
+    private Student change(String isuId, StudentDto input, boolean full, String actor) {
         if (input == null) throw new ApiException(422, "detail", "Тело запроса обязательно.");
-        Student student = find(isuId);
+        Student student = findForChange(isuId);
         if (input.isuId != null && !input.isuId.equals(isuId))
             throw new ApiException(422, "isuId", "Нельзя изменить ИСУ ID студента.");
+        StudentDto before = StudentDto.from(student);
         apply(student, input, full);
+        audit.record("updated", actor, before, StudentDto.from(student));
         return student;
     }
 
-    public void delete(String isuId) {
-        repository.delete(find(isuId));
+    public void delete(String isuId, String actor) {
+        Student student = findForChange(isuId);
+        StudentDto before = StudentDto.from(student);
+        repository.delete(student);
+        audit.record("deleted", actor, before, null);
+    }
+
+    private Student findForChange(String isuId) {
+        Student student = repository.findForChange(isuId);
+        if (student == null) throw new ApiException(404, "detail", "Студент не найден.");
+        return student;
     }
 
     private void apply(Student student, StudentDto input, boolean full) {

@@ -1,44 +1,55 @@
-import { createReadStream } from 'node:fs';
-import { mkdir, open } from 'node:fs/promises';
-import { dirname } from 'node:path';
-import { createInterface } from 'node:readline';
+import { Client, Pool } from 'pg';
 
-export async function createAudit(file) {
-  await mkdir(dirname(file), { recursive: true });
-  const recent = [];
-  const reader = createInterface({ input: createReadStream(file, { flags: 'a+' }), crlfDelay: Infinity });
-  for await (const line of reader) {
+const config = { connectionTimeoutMillis: 5000, statement_timeout: 5000, keepAlive: true };
+const pool = new Pool({ ...config, max: 5 });
+pool.on('error', () => console.error('Соединение чтения журнала потеряно.'));
+const fields = 'id, action, object_type AS "objectType", object_id AS "isuId", actor_id::text AS "actorId", actor, occurred_at AS at';
+export const isEventId = (id) => /^[\da-f]{8}-(?:[\da-f]{4}-){3}[\da-f]{12}$/i.test(id ?? '');
+
+export async function list(limit, before) {
+  const { rows } = await pool.query(`
+    SELECT ${fields}, before_state AS before, after_state AS after
+    FROM audit.student_event
+    WHERE $1::uuid IS NULL OR (occurred_at, id) <
+        (SELECT occurred_at, id FROM audit.student_event WHERE id = $1)
+    ORDER BY occurred_at DESC, id DESC LIMIT $2
+  `, [before, limit]);
+  return rows;
+}
+
+export function listen(onEvent, onReconnect) {
+  let client;
+  let retry;
+  let stopped = false;
+  let connectedBefore = false;
+  async function connect() {
+    const current = new Client(config);
+    client = current;
+    function disconnected() {
+      if (stopped || client !== current) return;
+      client = undefined;
+      void current.end().catch(() => {});
+      retry = setTimeout(connect, 2000);
+    }
+    current.on('error', disconnected);
+    current.on('end', disconnected);
+    current.on('notification', ({ payload }) => {
+      if (!isEventId(payload)) return;
+      void current.query(`SELECT ${fields} FROM audit.student_event WHERE id = $1`, [payload])
+        .then(({ rows }) => { if (!stopped && current === client && rows.length) onEvent(rows[0]); })
+        .catch(disconnected);
+    });
     try {
-      recent.push(JSON.parse(line));
-      if (recent.length > 100) recent.shift();
-    } catch { /* An incomplete final line is ignored after a crash. */ }
+      await current.connect();
+      await current.query('LISTEN student_event');
+      if (connectedBefore) onReconnect();
+      connectedBefore = true;
+    } catch { disconnected(); }
   }
-  const handle = await open(file, 'a');
-  let pending = Promise.resolve();
-  return {
-    recent(limit = 50) { return recent.slice(-limit).reverse(); },
-    async list(limit = 50, before) {
-      const page = [];
-      const lines = createInterface({ input: createReadStream(file), crlfDelay: Infinity });
-      for await (const line of lines) {
-        let entry;
-        try { entry = JSON.parse(line); } catch { continue; }
-        if (before && entry.id === before) break;
-        page.push(entry);
-        if (page.length > limit) page.shift();
-      }
-      return page.reverse();
-    },
-    append(entry) {
-      const task = pending.then(async () => {
-        await handle.writeFile(`${JSON.stringify(entry)}\n`);
-        await handle.sync();
-        recent.push(entry);
-        if (recent.length > 100) recent.shift();
-      });
-      pending = task.catch(() => {});
-      return task;
-    },
-    async close() { await pending; await handle.close(); },
+  void connect();
+  return async () => {
+    stopped = true;
+    clearTimeout(retry);
+    await Promise.all([client?.end(), pool.end()]);
   };
 }

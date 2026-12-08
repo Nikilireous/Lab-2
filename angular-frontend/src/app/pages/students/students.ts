@@ -11,11 +11,10 @@ import { StudentSearch } from '../../services/student-search';
 import { StudentChanges } from '../../services/student-changes';
 import { StudentFilters } from '../../components/student-filters/student-filters';
 import { StudentList } from '../../components/student-list/student-list';
-import { AuditPanel } from '../../components/audit-panel/audit-panel';
 
 @Component({
   selector: 'app-students',
-  imports: [RouterLink, StudentFilters, StudentList, AuditPanel],
+  imports: [RouterLink, StudentFilters, StudentList],
   templateUrl: './students.html',
   styleUrl: './students.css',
 })

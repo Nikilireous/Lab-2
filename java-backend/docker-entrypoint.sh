@@ -24,7 +24,7 @@ if ! "$cli" --connect --command='/deployment=postgresql.jar:read-resource' | gre
 fi
 
 if ! "$cli" --connect --command='/subsystem=datasources/data-source=StudentsDS:read-resource' | grep -q '"outcome" => "success"'; then
-    "$cli" --connect --command="data-source add --name=StudentsDS --jndi-name=java:/jdbc/StudentsDS --driver-name=postgresql.jar --connection-url=${DB_URL} --user-name=${DB_USER} --password=${DB_PASSWORD} --enabled=true"
+    "$cli" --connect --command="data-source add --name=StudentsDS --jndi-name=java:/jdbc/StudentsDS --driver-name=postgresql.jar --connection-url=\${env.DB_URL} --user-name=\${env.DB_USER} --password=\${env.DB_PASSWORD} --enabled=true"
 fi
 
 "$cli" --connect --command='/subsystem=datasources/data-source=StudentsDS:test-connection-in-pool' | grep -q '\[true\]'

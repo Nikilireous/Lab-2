@@ -38,6 +38,8 @@ components:
         id: { type: string, format: uuid }
         at: { type: string, format: date-time }
         actor: { type: string, example: admin }
+        actorId: { type: string, nullable: true, description: Идентификатор пользователя. У старых записей может отсутствовать. }
+        objectType: { type: string, enum: [student] }
         action: { type: string, enum: [created, updated, deleted, imported] }
         isuId: { type: string, example: '123456' }
         before: { nullable: true, allOf: [{ $ref: '#/components/schemas/Student' }] }
@@ -113,6 +115,11 @@ paths:
           content:
             application/json:
               schema: { type: array, items: { $ref: '#/components/schemas/AuditEntry' } }
+        '400':
+          description: Некорректный limit или before
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/NodeError' }
         '401': { $ref: '#/components/responses/NodeUnauthorized' }
         '403': { $ref: '#/components/responses/NodeForbidden' }
   /students/export:

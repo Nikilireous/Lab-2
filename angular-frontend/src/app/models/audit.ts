@@ -2,6 +2,8 @@ export interface StudentEvent {
   id: string;
   at: string;
   actor: string;
+  actorId: string | null;
+  objectType: 'student';
   action: 'created' | 'updated' | 'deleted' | 'imported';
   isuId: string;
 }

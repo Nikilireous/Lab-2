@@ -1,14 +1,11 @@
 import http from 'node:http';
-import { randomUUID } from 'node:crypto';
 import { WebSocket, WebSocketServer } from 'ws';
-import { createAudit } from './audit.mjs';
+import { isEventId, list, listen } from './audit.mjs';
 import { exportCsv, importCsv } from './csv.mjs';
 
 const javaUrl = process.env.JAVA_API_URL?.replace(/\/+$/, '');
-const auditFile = process.env.AUDIT_FILE;
 const origins = new Set((process.env.PUBLIC_ORIGINS || '').split(',').filter(Boolean));
-if (!javaUrl || !auditFile || !origins.size) throw new Error('JAVA_API_URL, AUDIT_FILE и PUBLIC_ORIGINS обязательны.');
-const audit = await createAudit(auditFile);
+if (!javaUrl || !origins.size) throw new Error('JAVA_API_URL и PUBLIC_ORIGINS обязательны.');
 const sockets = new WebSocketServer({ noServer: true, maxPayload: 1024 });
 
 function send(response, status, data) {
@@ -55,45 +52,25 @@ async function bodyOf(request) {
   return Buffer.concat(parts);
 }
 
-function broadcast(entry) {
-  const message = JSON.stringify({ type: 'student.changed', event: {
-    id: entry.id, action: entry.action, isuId: entry.isuId, actor: entry.actor, at: entry.at,
-  } });
+function broadcast(message) {
+  const payload = JSON.stringify(message);
   for (const socket of sockets.clients) {
     if (socket.readyState !== WebSocket.OPEN) continue;
     if (socket.bufferedAmount > 1024 * 1024) { socket.terminate(); continue; }
-    socket.send(message);
+    socket.send(payload);
   }
 }
 
+const stopListening = listen(
+  (event) => broadcast({ type: 'student.changed', event }),
+  () => broadcast({ type: 'history.refresh' }),
+);
+
 async function forward(request, response, path) {
   const method = request.method;
-  const changing = ['POST', 'PUT', 'PATCH', 'DELETE'].includes(method);
-  const user = changing ? await admin(request, response) : null;
-  if (changing && !user) return;
-  const match = /^\/api\/students\/([1-9]\d{5})\/?$/.exec(new URL(path, 'http://local').pathname);
-  let before = null;
-  if (changing && match && method !== 'POST') {
-    const previous = await java(`/api/students/${match[1]}/`, request);
-    if (previous.ok) before = await previous.json();
-  }
   const body = ['GET', 'HEAD'].includes(method) ? undefined : await bodyOf(request);
   const result = await java(path, request, method, body);
   const data = Buffer.from(await result.arrayBuffer());
-  if (changing && result.ok) {
-    const after = data.length ? JSON.parse(data.toString()) : null;
-    const entry = {
-      id: randomUUID(), at: new Date().toISOString(), actor: user.username,
-      action: { POST: 'created', PUT: 'updated', PATCH: 'updated', DELETE: 'deleted' }[method],
-      isuId: after?.isuId || match?.[1], before, after,
-    };
-    try { await audit.append(entry); }
-    catch {
-      send(response, 503, { error: 'Изменение выполнено, но журнал недоступен. Не повторяйте запрос без проверки записи.' });
-      return;
-    }
-    broadcast(entry);
-  }
   const outgoing = { 'Cache-Control': 'no-store' };
   for (const name of ['content-type', 'x-total-count', 'x-page', 'x-page-size']) {
     const value = result.headers.get(name);
@@ -108,8 +85,13 @@ async function handle(request, response) {
   if (url.pathname === '/health') { send(response, 200, { status: 'ok' }); return; }
   if (url.pathname === '/api/audit' && request.method === 'GET') {
     if (!await admin(request, response)) return;
-    const limit = Math.min(100, Math.max(1, Number(url.searchParams.get('limit')) || 50));
-    send(response, 200, await audit.list(limit, url.searchParams.get('before')));
+    const limit = Number(url.searchParams.get('limit') ?? 50);
+    const before = url.searchParams.get('before');
+    if (!Number.isInteger(limit) || limit < 1 || limit > 100 || (before !== null && !isEventId(before))) {
+      send(response, 400, { error: 'Укажите limit от 1 до 100 и UUID в before.' });
+      return;
+    }
+    send(response, 200, await list(limit, before));
     return;
   }
   if (url.pathname === '/api/students/export' && request.method === 'GET') {
@@ -128,14 +110,8 @@ async function handle(request, response) {
       send(response, 415, { error: 'Нужны CSV и заголовок X-XSRF-TOKEN.' }); return;
     }
     const summary = await importCsv(request, async (student) => {
-      const result = await java('/api/students/', request, 'POST', JSON.stringify(student));
+      const result = await java('/api/students/import-row', request, 'POST', JSON.stringify(student));
       const data = await result.json().catch(() => ({}));
-      if (result.status === 201) {
-        const entry = { id: randomUUID(), at: new Date().toISOString(), actor: user.username,
-          action: 'imported', isuId: data.isuId, before: null, after: data };
-        await audit.append(entry);
-        broadcast(entry);
-      }
       const details = data.errors || data;
       const message = Object.entries(details).map(([field, value]) => `${field}: ${value}`).join('; ');
       return { status: result.status, message: message || `HTTP ${result.status}` };
@@ -143,7 +119,7 @@ async function handle(request, response) {
     send(response, summary.conflicts || summary.invalid ? 207 : 200, summary);
     return;
   }
-  if (url.pathname.startsWith('/api/students/') || url.pathname === '/api/students') {
+  if (/^\/api\/students(?:\/[1-9]\d{5})?\/?$/.test(url.pathname)) {
     await forward(request, response, `${url.pathname}${url.search}`);
     return;
   }
@@ -153,7 +129,8 @@ async function handle(request, response) {
 const server = http.createServer((request, response) => {
   handle(request, response).catch((error) => {
     if (response.headersSent) { response.destroy(error); return; }
-    send(response, 503, { error: error.message || 'Сервис недоступен.' });
+    console.error('Не удалось обработать запрос:', error.code || error.name);
+    send(response, 503, { error: 'Сервис временно недоступен.' });
   });
 });
 
@@ -167,12 +144,14 @@ server.on('upgrade', async (request, socket, head) => {
       socket.write('HTTP/1.1 403 Forbidden\r\n\r\n'); socket.destroy(); return;
     }
     sockets.handleUpgrade(request, socket, head, (client) => {
-      sockets.emit('connection', client);
+      sockets.emit('connection', client, request);
     });
   } catch { socket.destroy(); }
 });
 
-sockets.on('connection', (socket) => {
+sockets.on('connection', (socket, request) => {
+  socket.authRequest = request;
+  socket.on('error', () => socket.terminate());
   socket.isAlive = true;
   socket.on('pong', () => { socket.isAlive = true; });
   socket.on('message', (raw) => {
@@ -188,6 +167,11 @@ const heartbeat = setInterval(() => {
     if (!socket.isAlive) { socket.terminate(); continue; }
     socket.isAlive = false;
     socket.ping();
+    void java('/api/auth/me', socket.authRequest)
+      .then(async (result) => {
+        if (!result.ok || (await result.json()).role !== 'ADMIN') socket.close(1008);
+      })
+      .catch(() => socket.close(1011));
   }
 }, 30000);
 
@@ -196,5 +180,5 @@ process.on('SIGTERM', async () => {
   clearInterval(heartbeat);
   for (const socket of sockets.clients) socket.close(1001, 'Сервис перезапускается');
   server.close();
-  await audit.close();
+  await stopListening();
 });

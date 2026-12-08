@@ -13,6 +13,7 @@ import jakarta.ws.rs.core.Context;
 import jakarta.ws.rs.core.MediaType;
 import jakarta.ws.rs.core.Response;
 import jakarta.ws.rs.core.UriInfo;
+import jakarta.ws.rs.core.SecurityContext;
 import java.util.HashMap;
 import java.util.List;
 import java.util.Map;
@@ -62,8 +63,8 @@ public class StudentResource {
 
     @POST
     @Consumes(MediaType.APPLICATION_JSON)
-    public Response create(StudentDto input, @Context UriInfo uriInfo) {
-        StudentDto student = StudentDto.from(service.create(input));
+    public Response create(StudentDto input, @Context UriInfo uriInfo, @Context SecurityContext security) {
+        StudentDto student = StudentDto.from(service.create(input, actor(security), false));
         return Response.created(uriInfo.getAbsolutePathBuilder().path(student.isuId).build())
             .entity(student).build();
     }
@@ -71,21 +72,32 @@ public class StudentResource {
     @PUT
     @Path("/{isuId}")
     @Consumes(MediaType.APPLICATION_JSON)
-    public StudentDto replace(@PathParam("isuId") String isuId, StudentDto input) {
-        return StudentDto.from(service.replace(isuId, input));
+    public StudentDto replace(@PathParam("isuId") String isuId, StudentDto input, @Context SecurityContext security) {
+        return StudentDto.from(service.replace(isuId, input, actor(security)));
     }
 
     @PATCH
     @Path("/{isuId}")
     @Consumes(MediaType.APPLICATION_JSON)
-    public StudentDto patch(@PathParam("isuId") String isuId, StudentDto input) {
-        return StudentDto.from(service.patch(isuId, input));
+    public StudentDto patch(@PathParam("isuId") String isuId, StudentDto input, @Context SecurityContext security) {
+        return StudentDto.from(service.patch(isuId, input, actor(security)));
     }
 
     @DELETE
     @Path("/{isuId}")
-    public Response delete(@PathParam("isuId") String isuId) {
-        service.delete(isuId);
+    public Response delete(@PathParam("isuId") String isuId, @Context SecurityContext security) {
+        service.delete(isuId, actor(security));
         return Response.noContent().build();
+    }
+    @POST
+    @Path("/import-row")
+    @Consumes(MediaType.APPLICATION_JSON)
+    public Response importRow(StudentDto input, @Context SecurityContext security) {
+        StudentDto student = StudentDto.from(service.create(input, actor(security), true));
+        return Response.status(201).entity(student).build();
+    }
+
+    private String actor(SecurityContext security) {
+        return security.getUserPrincipal().getName();
     }
 }

@@ -3,7 +3,7 @@
     <persistence-unit name="students" transaction-type="JTA">
         <jta-data-source>java:/jdbc/StudentsDS</jta-data-source>
         <properties>
-            <property name="hibernate.hbm2ddl.auto" value="update"/>
+            <property name="hibernate.hbm2ddl.auto" value="validate"/>
         </properties>
     </persistence-unit>
 </persistence>

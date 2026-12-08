@@ -2,6 +2,7 @@ package ru.itmo.lab3.repository;
 
 import jakarta.ejb.Stateless;
 import jakarta.persistence.EntityManager;
+import jakarta.persistence.LockModeType;
 import jakarta.persistence.PersistenceContext;
 import jakarta.persistence.TypedQuery;
 import jakarta.persistence.criteria.CriteriaBuilder;
@@ -22,6 +23,10 @@ public class StudentRepository {
 
     public Student find(String isuId) {
         return em.find(Student.class, isuId);
+    }
+
+    public Student findForChange(String isuId) {
+        return em.find(Student.class, isuId, LockModeType.PESSIMISTIC_WRITE);
     }
 
     public void create(Student student) {

@@ -15,12 +15,30 @@ services:
       timeout: 3s
       retries: 12
 
+  migrate:
+    image: ${DB_IMAGE}
+    entrypoint: ["/bin/sh", "/migration/migrate.sh"]
+    environment:
+      PGHOST: ${DB_HOST:-db}
+      PGPORT: ${DB_INTERNAL_PORT}
+      PGDATABASE: ${DB_NAME}
+      PGUSER: ${DB_USER}
+      PGPASSWORD: ${DB_PASSWORD:?Set DB_PASSWORD in .env}
+      JAVA_DB_PASSWORD: ${JAVA_DB_PASSWORD:?Set JAVA_DB_PASSWORD in .env}
+      NODE_DB_PASSWORD: ${NODE_DB_PASSWORD:?Set NODE_DB_PASSWORD in .env}
+    volumes:
+      - ${LAB6_MIGRATION_SOURCE:-./db}:/migration:ro
+      - audit_data:/legacy:ro
+    depends_on:
+      db:
+        condition: service_healthy
+
   api:
     build: ${API_BUILD_CONTEXT}
     environment:
       DB_URL: ${DB_URL}
-      DB_USER: ${DB_USER}
-      DB_PASSWORD: ${DB_PASSWORD:?Set DB_PASSWORD in .env}
+      DB_USER: java_service
+      DB_PASSWORD: ${JAVA_DB_PASSWORD:?Set JAVA_DB_PASSWORD in .env}
       JWT_SECRET: ${JWT_SECRET:?Set JWT_SECRET in .env}
       ACCESS_MINUTES: ${ACCESS_MINUTES}
       REFRESH_DAYS: ${REFRESH_DAYS}
@@ -31,8 +49,8 @@ services:
       TZ: ${APP_TIMEZONE}
       CORS_ORIGINS: ${CORS_ORIGINS}
     depends_on:
-      db:
-        condition: service_healthy
+      migrate:
+        condition: service_completed_successfully
     healthcheck:
       test: ["CMD-SHELL", "curl -fsS ${API_HEALTH_URL} >/dev/null"]
       interval: 5s
@@ -52,11 +70,13 @@ services:
     build: ${NODE_BUILD_CONTEXT}
     environment:
       JAVA_API_URL: ${ANALOG_API_URL}
-      AUDIT_FILE: ${AUDIT_FILE}
+      PGHOST: ${DB_HOST:-db}
+      PGPORT: ${DB_INTERNAL_PORT}
+      PGDATABASE: ${DB_NAME}
+      PGUSER: node_service
+      PGPASSWORD: ${NODE_DB_PASSWORD:?Set NODE_DB_PASSWORD in .env}
       PUBLIC_ORIGINS: ${PUBLIC_ORIGINS}
       PORT: ${NODE_INTERNAL_PORT}
-    volumes:
-      - audit_data:${AUDIT_DATA_PATH}
     depends_on:
       api:
         condition: service_healthy

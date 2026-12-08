@@ -1,11 +1,11 @@
 :host { display: block; margin: 22px 0; }
-.audit-panel { padding: 18px; }
+.audit-panel { padding: 18px; margin-bottom: 16px; }
 h2 { font-size: 18px; margin: 0 0 15px; }
-h3 { font-size: 15px; margin: 0; }
+.audit-heading h2 { margin: 0; }
 .audit-actions, .audit-heading { display: flex; align-items: center; gap: 12px; flex-wrap: wrap; }
 .audit-actions label { display: flex; flex-direction: column; gap: 5px; }
 .audit-actions input { max-width: 260px; }
-.audit-heading { justify-content: space-between; margin-top: 20px; }
+.audit-heading { justify-content: space-between; margin-bottom: 12px; }
 .audit-entry { display: flex; gap: 16px; margin: 0; padding: 8px 0; border-top: 1px solid #e2e7ea; font-size: 13px; }
 .audit-entry time { color: #73808b; min-width: 170px; }
 @media (max-width: 600px) { .audit-entry { flex-direction: column; gap: 3px; } }
