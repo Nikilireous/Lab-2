@@ -1,4 +1,4 @@
-import { DestroyRef, inject, Injectable } from '@angular/core';
+import { DestroyRef, inject, Injectable, makeStateKey, TransferState } from '@angular/core';
 import { takeUntilDestroyed } from '@angular/core/rxjs-interop';
 import { HttpClient, HttpParams } from '@angular/common/http';
 import { map, Observable, of, tap } from 'rxjs';
@@ -10,6 +10,7 @@ export class StudentsApi {
   private http = inject(HttpClient);
   private changes = inject(StudentChanges);
   private destroy = inject(DestroyRef);
+  private transfer = inject(TransferState);
   private cache = new Map<string, { value: StudentPage; expires: number }>();
 
   constructor() {
@@ -54,7 +55,16 @@ export class StudentsApi {
     );
   }
   get(id: string): Observable<Student> {
-    return this.http.get<Student>(`/api/students/${encodeURIComponent(id)}/`);
+    const key = makeStateKey<Student | null>(`students.detail.${id}`);
+    const initial = this.transfer.get(key, null);
+    if (initial) {
+      this.transfer.remove(key);
+      return of(initial);
+    }
+    return this.http.get<Student>(`/api/students/${encodeURIComponent(id)}/`, { transferCache: false })
+      .pipe(tap((value) => {
+        if (import.meta.env.SSR) this.transfer.set(key, value);
+      }));
   }
   create(student: Student): Observable<Student> {
     return this.http.post<Student>('/api/students/', student).pipe(tap(() => {

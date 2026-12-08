@@ -18,6 +18,7 @@ export class AuditPanel implements OnInit {
   private destroy = inject(DestroyRef);
   readonly events = inject(StudentEvents);
   readonly entries = signal<StudentEvent[]>([]);
+  readonly historyLoading = signal(true);
   readonly hasMore = signal(false);
   readonly error = signal('');
   readonly importError = signal('');
@@ -45,11 +46,15 @@ export class AuditPanel implements OnInit {
     this.historyRequest?.unsubscribe();
     this.historyRequest = this.http.get<StudentEvent[]>(url).pipe(takeUntilDestroyed(this.destroy)).subscribe({
       next: (entries) => {
+        this.historyLoading.set(false);
         this.entries.set(before ? [...this.entries(), ...entries] : entries);
         this.hasMore.set(entries.length === 20);
         this.error.set('');
       },
-      error: (error) => this.error.set(errorMessage(error)),
+      error: (error) => {
+        this.historyLoading.set(false);
+        this.error.set(errorMessage(error));
+      },
     });
   }
 

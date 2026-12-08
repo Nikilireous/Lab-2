@@ -9,10 +9,10 @@ import { errorMessage } from '../../services/errors';
 })
 export class ProfilePage implements OnInit {
   readonly auth = inject(AuthStore);
-  readonly loading = signal(true);
+  readonly loading = signal(!this.auth.user());
   readonly error = signal('');
   ngOnInit(): void {
-    this.auth.me().subscribe({
+    this.auth.ensureUser().subscribe({
       next: () => this.loading.set(false),
       error: (err) => {
         this.loading.set(false);

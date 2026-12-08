@@ -12,7 +12,6 @@ export default defineConfig({
   plugins: [
     analog({
       ssr: true,
-      experimental: { streaming: true },
       prerender: { routes: async () => [] },
       nitro: { preset: 'node-server' },
     }),

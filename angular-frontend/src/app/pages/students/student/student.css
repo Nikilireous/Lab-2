@@ -1,5 +1,6 @@
 .page-head { display: flex; align-items: center; justify-content: space-between; gap: 20px; margin: 30px 0 22px; }
-.page-head h1 { margin: 4px 0 7px; font-size: 28px; }
+.page-head > div { min-width: 0; }
+.page-head h1 { margin: 4px 0 7px; font-size: 28px; overflow-wrap: anywhere; }
 .profile-panel { padding: 24px; }
 .facts { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 14px; margin: 0; }
 .facts div { background: #f6f8f9; padding: 14px; border-radius: 4px; }

@@ -1,16 +1,18 @@
-import { Component, DestroyRef, inject, OnInit, signal } from '@angular/core';
+import { Component, DestroyRef, inject, makeStateKey, OnInit, signal, TransferState } from '@angular/core';
 import { FormBuilder } from '@angular/forms';
 import { RouterLink } from '@angular/router';
 import { takeUntilDestroyed } from '@angular/core/rxjs-interop';
-import { BehaviorSubject, debounceTime, distinctUntilChanged, finalize, map } from 'rxjs';
+import { BehaviorSubject, debounceTime, distinctUntilChanged, finalize, map, skip } from 'rxjs';
 import { AuthStore } from '../../services/auth';
 import { errorMessage } from '../../services/errors';
-import { Filters, Student } from '../../models/student';
+import { Filters, Student, StudentPage } from '../../models/student';
 import { StudentsApi } from '../../services/students';
 import { StudentSearch } from '../../services/student-search';
 import { StudentChanges } from '../../services/student-changes';
 import { StudentFilters } from '../../components/student-filters/student-filters';
 import { StudentList } from '../../components/student-list/student-list';
+
+const initialPageKey = makeStateKey<StudentPage | null>('students.initialPage');
 
 @Component({
   selector: 'app-students',
@@ -25,6 +27,8 @@ export class StudentsPage implements OnInit {
   private destroy = inject(DestroyRef);
   private changes = inject(StudentChanges);
   readonly auth = inject(AuthStore);
+  private transfer = inject(TransferState);
+  private initialPage = this.transfer.get(initialPageKey, null);
   readonly form = this.fb.nonNullable.group({
     search: '',
     fullName: '',
@@ -44,9 +48,9 @@ export class StudentsPage implements OnInit {
   readonly size = signal(10);
   readonly resetKey = signal(0);
   readonly requestSize = () => this.size() === 0 ? 100 : this.size();
-  readonly items = signal<Student[]>([]);
-  readonly total = signal(0);
-  readonly loading = signal(true);
+  readonly items = signal<Student[]>(this.initialPage?.items ?? []);
+  readonly total = signal(this.initialPage?.total ?? 0);
+  readonly loading = signal(!this.initialPage);
   readonly error = signal('');
   readonly deleting = signal<string | null>(null);
   readonly pages = () => Math.max(1, Math.ceil(this.total() / this.requestSize()));
@@ -65,7 +69,9 @@ export class StudentsPage implements OnInit {
         this.resetKey.update((value) => value + 1);
         this.reload();
       });
+    this.transfer.remove(initialPageKey);
     const queries = this.reload$.pipe(
+      skip(this.initialPage ? 1 : 0),
       map((silent) => ({
         filters: this.form.getRawValue() as Filters,
         sort: this.sort(),
@@ -84,11 +90,7 @@ export class StudentsPage implements OnInit {
           this.error.set('');
           this.items.set(state.data.items);
           this.total.set(state.data.total);
-          if (this.page() < Math.ceil(state.data.total / this.requestSize())) {
-            this.api.list(this.form.getRawValue() as Filters, this.sort(), this.order(),
-              this.page() + 1, this.requestSize()).pipe(takeUntilDestroyed(this.destroy))
-              .subscribe({ error: () => {} });
-          }
+          if (import.meta.env.SSR) this.transfer.set(initialPageKey, state.data);
         }
         if ('error' in state) {
           this.error.set(state.error);
