@@ -10,7 +10,11 @@ BEGIN
   IF NOT EXISTS (SELECT FROM pg_roles WHERE rolname = 'node_service') THEN CREATE ROLE node_service LOGIN; END IF;
 END $$;
 ALTER ROLE java_service WITH LOGIN NOSUPERUSER NOCREATEDB NOCREATEROLE NOREPLICATION NOBYPASSRLS NOINHERIT PASSWORD :'java_password';
-ALTER ROLE node_service WITH LOGIN NOSUPERUSER NOCREATEDB NOCREATEROLE NOREPLICATION NOBYPASSRLS NOINHERIT PASSWORD :'node_password';
+ALTER ROLE node_service WITH LOGIN NOSUPERUSER NOCREATEDB NOCREATEROLE NOREPLICATION NOBYPASSRLS NOINHERIT;
+SELECT length(:'node_password') > 0 AS set_node_password \gset
+\if :set_node_password
+ALTER ROLE node_service PASSWORD :'node_password';
+\endif
 DO $$
 BEGIN
   IF EXISTS (
@@ -72,6 +76,12 @@ SELECT format('REVOKE ALL ON SEQUENCE %s FROM PUBLIC, node_service; GRANT USAGE 
 FROM pg_get_serial_sequence('public.app_users', 'id') AS s(seq) WHERE seq IS NOT NULL \gexec
 GRANT INSERT ON audit.student_event TO java_service;
 GRANT SELECT ON audit.student_event TO node_service;
+CREATE OR REPLACE VIEW audit.student_export AS
+SELECT isu_id, full_name, group_name, dormitory, room, settlement_date, is_foreign, notes
+FROM public.students;
+ALTER VIEW audit.student_export OWNER TO app_owner;
+REVOKE ALL ON audit.student_export FROM PUBLIC, java_service, node_service;
+GRANT SELECT ON audit.student_export TO node_service;
 CREATE OR REPLACE FUNCTION audit.notify_student_event() RETURNS trigger
 LANGUAGE plpgsql SET search_path = pg_catalog AS $$
 BEGIN

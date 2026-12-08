@@ -6,36 +6,43 @@ map $http_upgrade $connection_upgrade {
 server {
     listen 80;
     resolver 127.0.0.11 valid=5s ipv6=off;
+    resolver_timeout 2s;
     set $node_upstream node:${NODE_INTERNAL_PORT};
     set $api_upstream api:${API_INTERNAL_PORT};
     set $frontend_upstream frontend:${FRONTEND_INTERNAL_PORT};
     set $swagger_upstream swagger:${SWAGGER_INTERNAL_PORT};
     client_max_body_size 64m;
 
-    location /ws {
+    location = /ws {
         proxy_pass http://$node_upstream;
         proxy_http_version 1.1;
         proxy_set_header Upgrade $http_upgrade;
         proxy_set_header Connection $connection_upgrade;
         proxy_set_header Host $host;
         proxy_set_header Cookie $http_cookie;
+        proxy_connect_timeout 3s;
         proxy_read_timeout 75s;
     }
 
-    location /api/students {
+    location ~ ^/api/(audit|students/export)/?$ {
         proxy_pass http://$node_upstream;
-        proxy_set_header Host $host;
-        proxy_read_timeout 3600s;
+        proxy_set_header Host $http_host;
+        proxy_connect_timeout 3s;
+        proxy_read_timeout 6s;
+        proxy_intercept_errors on;
+        error_page 502 503 504 =503 @extras_unavailable;
     }
 
-    location /api/audit {
-        proxy_pass http://$node_upstream;
-        proxy_set_header Host $host;
+    location @extras_unavailable {
+        default_type application/json;
+        add_header Cache-Control no-store always;
+        return 503 '{"error":"Дополнительный сервис временно недоступен. Основные функции работают."}';
     }
 
     location /api/ {
         proxy_pass http://$api_upstream;
-        proxy_set_header Host $host;
+        proxy_set_header Host $http_host;
+        add_header Cache-Control no-store always;
     }
 
     location = /openapi.yaml {

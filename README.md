@@ -2,7 +2,7 @@
 
 В `JS/` хранится исходный клиент лабораторной №1, в `django/` — сервер лабораторной №2, в `java-backend/` — Jakarta EE API лабораторной №3, в `angular-frontend/` — Angular-клиент лабораторной №4, перенесённый на AnalogJS в лабораторной №5. Все исходники находятся в одном репозитории. Исходное состояние четвёртой лабораторной сохранено в ветке `lab4-angular`.
 
-Для лабораторной №6 используйте `docker compose -f compose.lab6.yaml up -d --build --wait`. История и CSV доступны администраторам на странице `/history`. Подготовка окружения, схема, права PostgreSQL и проверки описаны в [ARCHITECTURE.md](ARCHITECTURE.md).
+Для лабораторной №6 используйте `docker compose -f compose.lab6.yaml --profile extras up -d --build --wait`. Без профиля `extras` запускается основное приложение. История и CSV доступны администраторам на странице `/history`. Подготовка окружения, схема, права PostgreSQL и проверки описаны в [ARCHITECTURE.md](ARCHITECTURE.md).
 
 ## Запуск лабораторной №5
 

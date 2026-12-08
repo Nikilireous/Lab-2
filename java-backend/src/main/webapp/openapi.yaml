@@ -134,10 +134,18 @@ paths:
               schema: { type: string, format: binary }
         '401': { $ref: '#/components/responses/NodeUnauthorized' }
         '403': { $ref: '#/components/responses/NodeForbidden' }
+    head:
+      summary: Проверить доступность экспорта (ADMIN)
+      security: [{ cookieAuth: [] }]
+      responses:
+        '200': { description: Экспорт доступен }
+        '401': { $ref: '#/components/responses/NodeUnauthorized' }
+        '403': { $ref: '#/components/responses/NodeForbidden' }
+        '503': { description: Сервис экспорта временно недоступен }
   /students/import:
     post:
       summary: Импорт студентов из CSV (ADMIN)
-      description: Новые записи создаются по одной; существующий ИСУ ID не перезаписывается. Частичные ошибки возвращаются со статусом 207.
+      description: Java разбирает UTF-8 CSV и фиксирует каждую успешно импортированную строку отдельной транзакцией с журналом. Существующий ИСУ ID считается конфликтом. Частичный результат возвращается со статусом 207.
       security: [{ cookieAuth: [], csrfHeader: [] }]
       requestBody:
         required: true
@@ -155,8 +163,8 @@ paths:
           content:
             application/json:
               schema: { $ref: '#/components/schemas/ImportResult' }
-        '401': { $ref: '#/components/responses/NodeUnauthorized' }
-        '403': { $ref: '#/components/responses/NodeForbidden' }
+        '401': { $ref: '#/components/responses/Unauthorized' }
+        '403': { $ref: '#/components/responses/Forbidden' }
   /auth/register:
     post:
       summary: Регистрация с ролью USER

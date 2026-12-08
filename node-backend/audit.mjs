@@ -17,6 +17,15 @@ export async function list(limit, before) {
   return rows;
 }
 
+export async function exportPage(after) {
+  const { rows } = await pool.query(`
+    SELECT isu_id AS "isuId", full_name AS "fullName", group_name AS "group",
+           dormitory, room, settlement_date::text AS "settlementDate", is_foreign AS "isForeign", notes
+    FROM audit.student_export WHERE isu_id > $1 ORDER BY isu_id LIMIT 100
+  `, [after]);
+  return rows;
+}
+
 export function listen(onEvent, onReconnect) {
   let client;
   let retry;

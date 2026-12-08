@@ -1,7 +1,8 @@
 <section class="panel audit-panel" aria-labelledby="csv-heading">
   <h2 id="csv-heading">Импорт и экспорт CSV</h2>
   <div class="audit-actions">
-    <a class="button" href="/api/students/export" download="students.csv">Скачать CSV</a>
+    <a #exportLink href="/api/students/export" download="students.csv" hidden></a>
+    <button class="button" type="button" [disabled]="exporting()" (click)="download(exportLink)">Скачать CSV</button>
     <label>Импорт CSV <input type="file" accept=".csv,text/csv" (change)="choose($event)" /></label>
     <button class="button" type="button" [disabled]="!file || uploading()" (click)="import()">
       {{ uploading() ? 'Импортируем…' : 'Импортировать' }}
@@ -14,21 +15,25 @@
       <p class="muted">Строка {{ problem.line }}: {{ problem.message }}</p>
     }
   }
+  @if (exportError()) { <p class="alert" role="alert">{{ exportError() }}</p> }
   @if (importError()) { <p class="alert" role="alert">{{ importError() }}</p> }
 </section>
 <section class="panel audit-panel" aria-labelledby="history-heading">
-  @if (error()) { <p class="alert" role="alert">{{ error() }}</p> }
   <div class="audit-heading">
     <h2 id="history-heading">Журнал операций</h2>
     <button class="button" type="button" (click)="load()">Обновить</button>
+    <span class="muted" role="status">{{ events.connected() ? 'Уведомления подключены' : 'Уведомления временно недоступны' }}</span>
   </div>
   <div class="audit-entries" [attr.aria-busy]="historyLoading()">
+    @if (error()) { <p class="alert" role="alert">{{ error() }}</p> }
     @for (entry of entries(); track entry.id) {
       <p class="audit-entry">
         <time [attr.datetime]="entry.at">{{ entry.at | date:'dd.MM.yyyy HH:mm' }}</time>
         <span>{{ entry.actor }} · {{ actionLabels[entry.action] }} · ИСУ {{ entry.isuId }}</span>
       </p>
-    } @empty { <p class="muted">{{ historyLoading() ? 'Загрузка журнала…' : (error() ? 'Журнал пока недоступен.' : 'Действий пока нет.') }}</p> }
+    } @empty {
+      @if (!error()) { <p class="muted">{{ historyLoading() ? 'Загрузка журнала…' : 'Действий пока нет.' }}</p> }
+    }
   </div>
   @if (hasMore()) { <button class="button" type="button" (click)="older()">Ранее</button> }
 </section>

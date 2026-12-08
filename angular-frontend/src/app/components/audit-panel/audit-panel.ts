@@ -1,7 +1,7 @@
 import { DatePipe, isPlatformBrowser } from '@angular/common';
-import { HttpClient, HttpHeaders } from '@angular/common/http';
+import { HttpClient, HttpErrorResponse, HttpHeaders } from '@angular/common/http';
 import { Component, DestroyRef, inject, OnInit, PLATFORM_ID, signal } from '@angular/core';
-import { debounceTime, Subscription } from 'rxjs';
+import { debounceTime, finalize, Subscription, timeout } from 'rxjs';
 import { takeUntilDestroyed } from '@angular/core/rxjs-interop';
 import { ImportResult, StudentEvent } from '../../models/audit';
 import { errorMessage } from '../../services/errors';
@@ -22,6 +22,8 @@ export class AuditPanel implements OnInit {
   readonly hasMore = signal(false);
   readonly error = signal('');
   readonly importError = signal('');
+  readonly exportError = signal('');
+  readonly exporting = signal(false);
   private browser = isPlatformBrowser(inject(PLATFORM_ID));
   private historyRequest?: Subscription;
   readonly uploading = signal(false);
@@ -44,7 +46,10 @@ export class AuditPanel implements OnInit {
   load(before?: string): void {
     const url = `/api/audit?limit=20${before ? `&before=${encodeURIComponent(before)}` : ''}`;
     this.historyRequest?.unsubscribe();
-    this.historyRequest = this.http.get<StudentEvent[]>(url).pipe(takeUntilDestroyed(this.destroy)).subscribe({
+    this.historyLoading.set(true);
+    this.historyRequest = this.http.get<StudentEvent[]>(url).pipe(
+      timeout(8000), takeUntilDestroyed(this.destroy),
+    ).subscribe({
       next: (entries) => {
         this.historyLoading.set(false);
         this.entries.set(before ? [...this.entries(), ...entries] : entries);
@@ -53,7 +58,7 @@ export class AuditPanel implements OnInit {
       },
       error: (error) => {
         this.historyLoading.set(false);
-        this.error.set(errorMessage(error));
+        this.error.set(this.extraError(error, 'История'));
       },
     });
   }
@@ -61,6 +66,26 @@ export class AuditPanel implements OnInit {
   older(): void {
     const last = this.entries().at(-1);
     if (last) this.load(last.id);
+  }
+
+  download(link: HTMLAnchorElement): void {
+    if (this.exporting()) return;
+    this.exportError.set('');
+    this.exporting.set(true);
+    // Check availability before letting the browser stream the file to disk.
+    this.http.head(link.getAttribute('href')!).pipe(
+      timeout(8000), takeUntilDestroyed(this.destroy),
+      finalize(() => this.exporting.set(false)),
+    ).subscribe({
+      next: () => link.click(),
+      error: (error) => this.exportError.set(this.extraError(error, 'Экспорт')),
+    });
+  }
+
+  private extraError(error: unknown, feature: string): string {
+    if (error instanceof HttpErrorResponse && [400, 401, 403].includes(error.status))
+      return errorMessage(error);
+    return feature + ': сервис временно недоступен. Основные функции работают.';
   }
 
   import(): void {

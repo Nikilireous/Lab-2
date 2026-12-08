@@ -1,6 +1,6 @@
 import { isPlatformBrowser } from '@angular/common';
 import { inject, Injectable, PLATFORM_ID, signal } from '@angular/core';
-import { Subject } from 'rxjs';
+import { Subject, timeout } from 'rxjs';
 import { StudentEvent } from '../models/audit';
 import { AuthStore } from './auth';
 import { StudentChanges } from './student-changes';
@@ -13,6 +13,7 @@ export class StudentEvents {
   private socket?: WebSocket;
   private retry?: ReturnType<typeof setTimeout>;
   private enabled = false;
+  private attempt = 0;
   private timers = new Map<string, ReturnType<typeof setTimeout>>();
   private seen = new Set<string>();
   readonly notices = signal<StudentEvent[]>([]);
@@ -30,6 +31,7 @@ export class StudentEvents {
       this.connected.set(false);
       for (const id of this.timers.keys()) this.dismiss(id);
       this.seen.clear();
+      this.attempt = 0;
     }
   }
 
@@ -55,27 +57,34 @@ export class StudentEvents {
     const protocol = location.protocol === 'https:' ? 'wss:' : 'ws:';
     const socket = new WebSocket(`${protocol}//${location.host}/ws`);
     this.socket = socket;
-    socket.onopen = () => this.connected.set(true);
+    const handshake = setTimeout(() => socket.close(), 6500);
     socket.onmessage = ({ data }) => {
       if (this.socket !== socket) return;
       try {
         const message = JSON.parse(data);
         if (message.type === 'student.changed') this.show(message.event);
+        if (message.type === 'ready') {
+          clearTimeout(handshake);
+          this.attempt = 0;
+          this.connected.set(true);
+        }
         if (message.type === 'ready' || message.type === 'history.refresh') this.historyChanges$.next();
       } catch { /* Ignore malformed frames. */ }
     };
     socket.onclose = () => {
+      clearTimeout(handshake);
       if (this.socket !== socket) return;
       this.socket = undefined;
       this.connected.set(false);
       if (this.enabled) {
+        const delay = Math.min(30000, 3000 * 2 ** Math.min(this.attempt++, 4));
         this.retry = setTimeout(() => {
           if (!this.enabled) return;
-          this.auth.me().subscribe({
+          this.auth.me().pipe(timeout(5000)).subscribe({
             next: () => { if (this.auth.isAdmin()) this.connect(); },
             error: () => this.connect(),
           });
-        }, 3000);
+        }, delay);
       }
     };
     socket.onerror = () => socket.close();

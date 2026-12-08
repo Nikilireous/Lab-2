@@ -14,18 +14,23 @@ import jakarta.ws.rs.core.MediaType;
 import jakarta.ws.rs.core.Response;
 import jakarta.ws.rs.core.UriInfo;
 import jakarta.ws.rs.core.SecurityContext;
+import java.io.InputStream;
 import java.util.HashMap;
 import java.util.List;
 import java.util.Map;
 import ru.itmo.lab3.dto.StudentDto;
 import ru.itmo.lab3.repository.StudentRepository;
 import ru.itmo.lab3.service.StudentService;
+import ru.itmo.lab3.service.StudentCsvImport;
 
 @Path("/students")
 @Produces(MediaType.APPLICATION_JSON)
 public class StudentResource {
     @Inject
     private StudentService service;
+
+    @Inject
+    private StudentCsvImport csv;
 
     @GET
     public Response list(@Context UriInfo uriInfo) {
@@ -89,12 +94,14 @@ public class StudentResource {
         service.delete(isuId, actor(security));
         return Response.noContent().build();
     }
+
     @POST
-    @Path("/import-row")
-    @Consumes(MediaType.APPLICATION_JSON)
-    public Response importRow(StudentDto input, @Context SecurityContext security) {
-        StudentDto student = StudentDto.from(service.create(input, actor(security), true));
-        return Response.status(201).entity(student).build();
+    @Path("/import")
+    @Consumes("text/csv")
+    public Response importCsv(InputStream input, @Context SecurityContext security) {
+        StudentCsvImport.Result result = csv.read(input, actor(security));
+        return Response.status(result.invalid() + result.conflicts() == 0 ? 200 : 207)
+            .entity(result).build();
     }
 
     private String actor(SecurityContext security) {

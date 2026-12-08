@@ -1,11 +1,13 @@
 import http from 'node:http';
 import { WebSocket, WebSocketServer } from 'ws';
-import { isEventId, list, listen } from './audit.mjs';
-import { exportCsv, importCsv } from './csv.mjs';
+import { exportPage, isEventId, list, listen } from './audit.mjs';
+import { exportCsv } from './csv.mjs';
 
 const javaUrl = process.env.JAVA_API_URL?.replace(/\/+$/, '');
 const origins = new Set((process.env.PUBLIC_ORIGINS || '').split(',').filter(Boolean));
-if (!javaUrl || !origins.size) throw new Error('JAVA_API_URL и PUBLIC_ORIGINS обязательны.');
+if (!javaUrl || !origins.size || !process.env.PGPASSWORD) {
+  throw new Error('Для профиля extras задайте JAVA_API_URL, PUBLIC_ORIGINS и NODE_DB_PASSWORD.');
+}
 const sockets = new WebSocketServer({ noServer: true, maxPayload: 1024 });
 
 function send(response, status, data) {
@@ -13,43 +15,20 @@ function send(response, status, data) {
   response.end(JSON.stringify(data));
 }
 
-function headers(request, json = false) {
-  const result = {};
-  for (const name of ['cookie', 'x-xsrf-token', 'accept'])
-    if (request.headers[name]) result[name] = request.headers[name];
-  if (json) result['content-type'] = 'application/json';
-  else if (request.headers['content-type']) result['content-type'] = request.headers['content-type'];
-  return result;
-}
-
-async function java(path, request, method = 'GET', body) {
-  return fetch(`${javaUrl}${path}`, {
-    method,
-    headers: headers(request, body !== undefined),
-    body,
-    redirect: 'manual',
-    signal: AbortSignal.timeout(30000),
+async function session(request) {
+  return fetch(`${javaUrl}/api/auth/me`, {
+    headers: { Cookie: request.headers.cookie || '' },
+    signal: AbortSignal.timeout(3000),
   });
 }
 
 async function admin(request, response) {
-  const result = await java('/api/auth/me', request);
+  const result = await session(request);
   if (result.status === 401) { send(response, 401, { error: 'Войдите в систему.' }); return null; }
   if (!result.ok) { send(response, 503, { error: 'Java API недоступен.' }); return null; }
   const user = await result.json();
   if (user.role !== 'ADMIN') { send(response, 403, { error: 'Требуются права администратора.' }); return null; }
   return user;
-}
-
-async function bodyOf(request) {
-  const parts = [];
-  let length = 0;
-  for await (const part of request) {
-    length += part.length;
-    if (length > 1024 * 1024) throw new Error('Запрос превышает 1 МБ.');
-    parts.push(part);
-  }
-  return Buffer.concat(parts);
 }
 
 function broadcast(message) {
@@ -66,24 +45,11 @@ const stopListening = listen(
   () => broadcast({ type: 'history.refresh' }),
 );
 
-async function forward(request, response, path) {
-  const method = request.method;
-  const body = ['GET', 'HEAD'].includes(method) ? undefined : await bodyOf(request);
-  const result = await java(path, request, method, body);
-  const data = Buffer.from(await result.arrayBuffer());
-  const outgoing = { 'Cache-Control': 'no-store' };
-  for (const name of ['content-type', 'x-total-count', 'x-page', 'x-page-size']) {
-    const value = result.headers.get(name);
-    if (value) outgoing[name] = value;
-  }
-  response.writeHead(result.status, outgoing);
-  response.end(data);
-}
-
 async function handle(request, response) {
   const url = new URL(request.url, 'http://local');
-  if (url.pathname === '/health') { send(response, 200, { status: 'ok' }); return; }
-  if (url.pathname === '/api/audit' && request.method === 'GET') {
+  const path = url.pathname.replace(/\/$/, '');
+  if (path === '/health') { send(response, 200, { status: 'ok' }); return; }
+  if (path === '/api/audit' && request.method === 'GET') {
     if (!await admin(request, response)) return;
     const limit = Number(url.searchParams.get('limit') ?? 50);
     const before = url.searchParams.get('before');
@@ -94,33 +60,11 @@ async function handle(request, response) {
     send(response, 200, await list(limit, before));
     return;
   }
-  if (url.pathname === '/api/students/export' && request.method === 'GET') {
+  if (path === '/api/students/export' && ['GET', 'HEAD'].includes(request.method)) {
     if (!await admin(request, response)) return;
-    await exportCsv(response, async (page) => {
-      const result = await java(`/api/students/?page=${page}&size=100`, request);
-      if (!result.ok) throw new Error(`Java API вернул ${result.status} при экспорте.`);
-      return result.json();
-    });
-    return;
-  }
-  if (url.pathname === '/api/students/import' && request.method === 'POST') {
-    const user = await admin(request, response);
-    if (!user) return;
-    if (!request.headers['x-xsrf-token'] || !request.headers['content-type']?.startsWith('text/csv')) {
-      send(response, 415, { error: 'Нужны CSV и заголовок X-XSRF-TOKEN.' }); return;
-    }
-    const summary = await importCsv(request, async (student) => {
-      const result = await java('/api/students/import-row', request, 'POST', JSON.stringify(student));
-      const data = await result.json().catch(() => ({}));
-      const details = data.errors || data;
-      const message = Object.entries(details).map(([field, value]) => `${field}: ${value}`).join('; ');
-      return { status: result.status, message: message || `HTTP ${result.status}` };
-    });
-    send(response, summary.conflicts || summary.invalid ? 207 : 200, summary);
-    return;
-  }
-  if (/^\/api\/students(?:\/[1-9]\d{5})?\/?$/.test(url.pathname)) {
-    await forward(request, response, `${url.pathname}${url.search}`);
+    const firstPage = await exportPage('');
+    if (request.method === 'HEAD') { send(response, 200, null); return; }
+    await exportCsv(response, firstPage, exportPage);
     return;
   }
   send(response, 404, { error: 'Маршрут не найден.' });
@@ -139,7 +83,7 @@ server.on('upgrade', async (request, socket, head) => {
     socket.write('HTTP/1.1 403 Forbidden\r\n\r\n'); socket.destroy(); return;
   }
   try {
-    const result = await java('/api/auth/me', request);
+    const result = await session(request);
     if (!result.ok || (await result.json()).role !== 'ADMIN') {
       socket.write('HTTP/1.1 403 Forbidden\r\n\r\n'); socket.destroy(); return;
     }
@@ -167,7 +111,7 @@ const heartbeat = setInterval(() => {
     if (!socket.isAlive) { socket.terminate(); continue; }
     socket.isAlive = false;
     socket.ping();
-    void java('/api/auth/me', socket.authRequest)
+    void session(socket.authRequest)
       .then(async (result) => {
         if (!result.ok || (await result.json()).role !== 'ADMIN') socket.close(1008);
       })
